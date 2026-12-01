@@ -32,7 +32,7 @@ const cfg = {
   link_valid_minutes: 30,
   max_batches_per_run: 0, // most batches one run will print. 0 = no limit (the report cap below is what ends a run)
   max_reports_per_run: 60, // a run stops starting new batches once this many reports are in it (a batch already started is never cut). 0 = no limit. Keeps one run within what the output tray holds. Ops can change it on the Print control company in HubSpot
-  require_postcode_in_destination: true, // a destination with no UK postcode (just a company name) is held as Waiting for destination address instead of printing
+  require_postcode_in_destination: false, // false: any non-empty destination prints. true: a destination with no UK postcode (just a company name) is held as Waiting for destination address
   reports_per_call: 20, // reports per print batch (manifest + this many reports). Change it here; the gateway's own ceiling is 24
   max_reports_per_day: 200,
   duplex: true,
