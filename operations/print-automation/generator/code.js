@@ -22,7 +22,7 @@ const backToQueue=(p,pr)=>{ const t=typeOf(p); if(t&&isIssue(p.dealstage)) pr.de
 CODE.stop_if_blocked = String.raw`const n=Number(($input.first().json||{}).total||0);
 if(n>0){
   let sched=false; try{ sched=$('Working day?').first().json.scheduled===true; }catch(e){}
-  if(sched){ const d=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London'}).format(new Date()); const sd=$getWorkflowStaticData('global'); if(sd.blocked_alert_day===d) return []; sd.blocked_alert_day=d; }
+  if(sched) return []; // a scheduled tick that finds a run still going just waits for the next tick; the 15-minute stuck check flags deals that are really stuck
   throw new Error('PRINT_RUN_BLOCKED: '+n+' deal(s) are still Preparing from an earlier run. The stuck check flags them as Needs attention after the timeout; check the printer queue, then re-run.');
 }
 return [{json:{ok:true}}];`;
@@ -63,8 +63,8 @@ if(problems.length){
   else {
     const hm=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
     const sd=$getWorkflowStaticData('global');
-    if(hm>=re){ throw new Error('PRINTER_NOT_READY_GAVE_UP: '+why+'. Checked every 30 minutes since '+rs+' and it did not come back by '+re+'. Nothing was claimed or printed; deals stay Queued and the next weekday run will try again. Fix the printer, then start a manual run if it cannot wait.'); }
-    if(sd.offline_alert_day!==day){ sd.offline_alert_day=day; sd.start_day=day; throw new Error('PRINTER_NOT_READY_WILL_RETRY: '+why+'. Nothing was claimed or printed. n8n checks again every 30 minutes until '+re+' and runs the batches once the printer is online.'); }
+    if(hm>=re){ throw new Error('PRINTER_NOT_READY_GAVE_UP: '+why+'. Checked every 5 minutes since '+rs+' and it did not come back by '+re+'. Nothing was claimed or printed; deals stay Queued and the next weekday run will try again. Fix the printer, then start a manual run if it cannot wait.'); }
+    if(sd.offline_alert_day!==day){ sd.offline_alert_day=day; sd.start_day=day; throw new Error('PRINTER_NOT_READY_WILL_RETRY: '+why+'. Nothing was claimed or printed. n8n checks again every 5 minutes until '+re+' and runs the batches once the printer is online.'); }
     return [];
   }
 }

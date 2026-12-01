@@ -22,7 +22,7 @@ const cfg = JSON.parse(wf.nodes.find(n => n.name === 'Config').parameters.jsonOu
 ok(cfg.link_secret === 'REPLACE_LINK_SECRET' && cfg.emr_base === 'https://lalucare.uat.lalu.co.uk', 'secret is a placeholder and EMR host is the UAT address');
 // single entry per flow, 4-way route
 const route = wf.nodes.find(n => n.name === 'Route'); ok(route.parameters.rules.values.length === 4, 'four flows');
-const trg = wf.nodes.find(n => n.name === 'Weekday print run (every 30 min)'); ok(trg.parameters.rule.interval[0].expression === '0,30 * * * *' && wf.settings.timezone === 'Europe/London', 'every 30 minutes 08:00-16:30 UK, Monday to Friday (window set in Config)');
+const trg = wf.nodes.find(n => n.name === 'Weekday print run (every 5 min)'); ok(trg.parameters.rule.interval[0].expression === '*/5 * * * *' && wf.settings.timezone === 'Europe/London', 'every 5 minutes 08:30-16:30 UK, Monday to Friday (window set in Config)');
 ok(/gateway_timeout_minutes/.test(wf.nodes.find(n => n.name === 'Submit to gateway').parameters.options.timeout) && JSON.parse(wf.nodes.find(n => n.name === 'Config').parameters.jsonOutput).cfg.gateway_timeout_minutes >= 10, 'gateway timeout comes from Config (default 15 minutes)');
 ok(!wf.nodes.find(n => n.name === 'Submit to gateway').retryOnFail, 'no retry on the print call');
 ok(wf.nodes.find(n => n.name === 'Report link webhook').parameters.responseMode === 'responseNode', 'link webhook replies from a node');
@@ -300,15 +300,14 @@ const pdfCheck = buf => { // structural check with qpdf (if present)
     const live = { ...real, dry_run: false, run_start_time: '00:00', retry_until_time: '23:59' };
     const schedNodes = { 'Working day?': [mkitem({ scheduled: true })] };
     const sdx = {};
-    await throws(run('Printer ready?', { input: [mkitem({ statusCode: 0 })], cfgOverride: live, nodes: schedNodes, sd: sdx }), /PRINTER_NOT_READY_WILL_RETRY.*every 30 minutes/);
+    await throws(run('Printer ready?', { input: [mkitem({ statusCode: 0 })], cfgOverride: live, nodes: schedNodes, sd: sdx }), /PRINTER_NOT_READY_WILL_RETRY.*every 5 minutes/);
     ok((await run('Printer ready?', { input: [mkitem({ statusCode: 0 })], cfgOverride: live, nodes: schedNodes, sd: sdx })).length === 0, 'second offline check the same day is quiet and ends the run');
     await throws(run('Printer ready?', { input: [mkitem({ statusCode: 0 })], cfgOverride: { ...live, retry_until_time: '00:00' }, nodes: schedNodes, sd: sdx }), /PRINTER_NOT_READY_GAVE_UP/);
     const sdy = {}; const good = { statusCode: 200, body: { status: 'online', spoolerStatus: 'Running', printerStatus: 'Normal', printerQueue: real.printer_queue } };
     ok((await run('Printer ready?', { input: [mkitem(good)], cfgOverride: live, nodes: schedNodes, sd: sdy })).length === 1 && sdy.start_day === todayUK0, 'online scheduled check goes ahead and records the START day');
     const sdm = {}; await run('Printer ready?', { input: [mkitem(good)], cfgOverride: live, sd: sdm }); ok(!sdm.start_day, 'manual run does not set the START flag');
     const sdb = { }; const blk = [mkitem({ total: 2 })];
-    await throws(run('Stop if run unfinished', { input: blk, cfgOverride: live, nodes: schedNodes, sd: sdb }), /PRINT_RUN_BLOCKED/);
-    ok((await run('Stop if run unfinished', { input: blk, cfgOverride: live, nodes: schedNodes, sd: sdb })).length === 0, 'scheduled blocked alert is sent once a day'); }
+    ok((await run('Stop if run unfinished', { input: blk, cfgOverride: live, nodes: schedNodes, sd: sdb })).length === 0, 'scheduled tick that finds a run still going waits quietly for the next tick'); }
   // ---- dry run (stands in for the gateway, sends nothing to the printer)
   { const meta = { pack_ref: 'PK1', manifest_job_id: 'PK1-M', cases: [{ deal_id: '11', job_id: 'J1', report_type: 'UC' }, { deal_id: '22', job_id: 'J2', report_type: 'PIP' }] };
     const req = { json: { meta, body: { jobs: [{ jobId: 'PK1-M', documentUrl: 'u/m' }, { jobId: 'J1', documentUrl: 'u/1' }, { jobId: 'J2', documentUrl: 'u/2' }] } } };
