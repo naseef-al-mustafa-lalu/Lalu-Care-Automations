@@ -69,7 +69,7 @@ if(problems.length){
   }
 }
 let note_text=''; const sdr=$getWorkflowStaticData('global');
-if(sched){ if(sdr.start_day!==day&&!notes.length){ sdr.start_day=day; const ts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()); note_text='[START] '+ts+' (UK): first gateway check of the day. Print gateway ONLINE (spooler '+(sp||'unknown')+', printer '+(ps||'unknown')+'). Scheduled printing starts now.'; } }
+if(sched){ if(sdr.start_day!==day&&!notes.length){ sdr.start_day=day; const ts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()); note_text='[START] '+ts+' (UK): first scheduled gateway check of the day. Print gateway ONLINE (spooler '+(sp||'unknown')+', printer '+(ps||'unknown')+'). Scheduled printing starts now.'; } }
 const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
 const offset=Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second)-Math.floor(Date.now()/1000)*1000;
 const day_start_ms=Date.UTC(+p.year,+p.month-1,+p.day)-offset;
@@ -511,9 +511,28 @@ let sched=false; try{ sched=$('Route').first().json.scheduled===true; }catch(e){
 const outs=runs('Print outcome').map(a=>a[0].json); const dry=runs('Build print request').map(a=>a[0].json);
 const ts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date())+' (UK)';
 const how=sched?'scheduled':'manual';
+const IV=5; // minutes between scheduled checks: keep equal to the trigger cron
+const rp=(()=>{ try{ return ($('Read run schedule').first().json.body||{}).properties||{}; }catch(e){ return {}; } })();
+const hhmm=v=>{ const m=/^\s*(\d{1,2}):(\d{2})\s*$/.exec(String(v==null?'':v)); if(!m) return null; const h=+m[1], mi=+m[2]; return (h<24&&mi<60)?String(h).padStart(2,'0')+':'+m[2]:null; };
+const start=hhmm(rp.run_start_time)||c.run_start_time; const end=hhmm(rp.run_end_time)||c.retry_until_time;
+const ALL=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const fc=String(rp.run_days||'').split(';').map(x=>x.trim()).filter(x=>ALL.includes(x)); const days=fc.length?fc:(c.run_days||ALL.slice(0,5));
+const mm=h=>{ const a=h.split(':'); return +a[0]*60+ +a[1]; };
+const uk=d=>Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'long',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d).map(x=>[x.type,x.value]));
+const hmOf=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+const nextCheck=()=>{
+  const p=uk(new Date()); const ds=p.year+'-'+p.month+'-'+p.day; const nowM=+p.hour*60+ +p.minute;
+  const okDay=(w,d)=>days.includes(w)&&!(c.bank_holidays||[]).includes(d);
+  let t;
+  if(okDay(p.weekday,ds)){ const nx=Math.max((Math.floor(nowM/IV)+1)*IV, mm(start)); if(nx<=mm(end)) t=' Next gateway check at '+hmOf(nx)+'.'; }
+  if(!t){ for(let k=1;k<=8;k++){ const q=uk(new Date(Date.now()+k*86400000)); const qd=q.year+'-'+q.month+'-'+q.day; if(okDay(q.weekday,qd)){ t=' No more checks today. Next gateway check '+q.weekday.slice(0,3)+' '+q.day+'/'+q.month+' at '+start+'.'; break; } } }
+  if(!t) t=' No run day found in the next week.';
+  if(String(rp.print_paused)==='true') t+=' Printing is paused, so checks end quietly.';
+  return t;
+};
 if(!outs.length){
   const n=dry.reduce((t,j)=>t+(((j.meta||{}).cases)||[]).length,0);
-  if(c.dry_run===true&&n) return [{json:{note_text:'[RUN] '+ts+': '+how+' DRY RUN finished. '+dry.length+' batch(es), '+n+' report(s) checked, nothing sent to the printer.'}}];
+  if(c.dry_run===true&&n) return [{json:{note_text:'[RUN] '+ts+': '+how+' DRY RUN finished. '+dry.length+' batch(es), '+n+' report(s) checked, nothing sent to the printer.'+nextCheck()}}];
   return [];
 }
 let ok=0, failed=0, unknown=0, rejected=0, nomanifest=0; const ids=[];
@@ -523,4 +542,5 @@ if(unknown) t+=' '+unknown+' batch(es) with print result unknown: check the pape
 if(rejected) t+=' '+rejected+' batch(es) rejected by the gateway.';
 if(nomanifest) t+=' '+nomanifest+' manifest sheet(s) did not print.';
 if(ids.length) t+=' Needs attention (deal IDs): '+[...new Set(ids)].join(', ')+'.';
+t+=nextCheck();
 return [{json:{note_text:t}}];`;
